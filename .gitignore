@@ -1,0 +1,15 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# Manual test scenes and stand-in content (see the project standards)
+/tests_local/
+
+# Output of command-line test runs
+/output.txt
+
+# Operating system and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

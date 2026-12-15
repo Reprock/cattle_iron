@@ -142,6 +142,11 @@ func _create_on_thread(registry: CattleIronRegistry) -> bool:
 	return box[0] == 1
 
 
+func _invalid_match_mode() -> CattleIronTagSet.Match:
+	var raw_value: int = 99
+	return raw_value as CattleIronTagSet.Match
+
+
 func test_new_query_with_a_loaded_registry_is_valid_and_empty() -> void:
 	var registry: CattleIronRegistry = _build_loaded_registry(_tree_paths())
 	var query: CattleIronQuery = CattleIronQuery.new(registry)
@@ -306,7 +311,7 @@ func test_a_tag_out_of_range_rejects_the_whole_list_even_after_valid_tags() -> v
 func test_an_invalid_match_mode_is_rejected_by_every_condition_function() -> void:
 	var registry: CattleIronRegistry = _build_loaded_registry(_tree_paths())
 	var query: CattleIronQuery = CattleIronQuery.new(registry)
-	var bad_mode: CattleIronTagSet.Match = 99 as CattleIronTagSet.Match
+	var bad_mode: CattleIronTagSet.Match = _invalid_match_mode()
 	var list: PackedInt32Array = PackedInt32Array([2])
 	assert_eq(query.require_all(list, bad_mode), ERR_INVALID_PARAMETER, "all")
 	assert_eq(query.require_any(list, bad_mode), ERR_INVALID_PARAMETER, "any")
@@ -318,7 +323,7 @@ func test_an_invalid_match_mode_is_rejected_by_every_condition_function() -> voi
 func test_parameters_are_checked_left_to_right_and_report_once() -> void:
 	var registry: CattleIronRegistry = _build_loaded_registry(_tree_paths())
 	var query: CattleIronQuery = CattleIronQuery.new(registry)
-	var bad_mode: CattleIronTagSet.Match = 99 as CattleIronTagSet.Match
+	var bad_mode: CattleIronTagSet.Match = _invalid_match_mode()
 	assert_eq(query.require_all(PackedInt32Array(), bad_mode), ERR_INVALID_PARAMETER)
 	assert_push_error_count(1, "the empty list, not the match mode")
 	assert_eq(query.require_all(PackedInt32Array([99]), bad_mode), ERR_INVALID_PARAMETER)

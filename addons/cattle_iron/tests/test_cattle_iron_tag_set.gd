@@ -262,6 +262,11 @@ func _present_of(counts: Array[int]) -> Array[int]:
 	return present
 
 
+func _invalid_match_mode() -> CattleIronTagSet.Match:
+	var raw_value: int = 99
+	return raw_value as CattleIronTagSet.Match
+
+
 func test_new_set_with_a_loaded_registry_is_valid_and_empty() -> void:
 	var registry: CattleIronRegistry = _build_loaded_registry(_tree_paths())
 	var tag_set: CattleIronTagSet = CattleIronTagSet.new(registry)
@@ -533,7 +538,7 @@ func test_has_with_a_tag_out_of_range_is_false_and_reported() -> void:
 func test_has_with_an_invalid_match_mode_is_false_and_reported() -> void:
 	var registry: CattleIronRegistry = _build_loaded_registry(_tree_paths())
 	var tag_set: CattleIronTagSet = _build_set(registry, [2])
-	var bad_mode: CattleIronTagSet.Match = 99 as CattleIronTagSet.Match
+	var bad_mode: CattleIronTagSet.Match = _invalid_match_mode()
 	assert_false(tag_set.has(2, bad_mode))
 	assert_push_error_count(1)
 
@@ -541,7 +546,7 @@ func test_has_with_an_invalid_match_mode_is_false_and_reported() -> void:
 func test_a_failing_parameter_check_reports_once_even_when_two_parameters_are_invalid() -> void:
 	var registry: CattleIronRegistry = _build_loaded_registry(_tree_paths())
 	var tag_set: CattleIronTagSet = CattleIronTagSet.new(registry)
-	var bad_mode: CattleIronTagSet.Match = 99 as CattleIronTagSet.Match
+	var bad_mode: CattleIronTagSet.Match = _invalid_match_mode()
 	assert_false(tag_set.has(-1, bad_mode))
 	assert_push_error_count(1)
 	assert_false(tag_set.has_all(PackedInt32Array(), bad_mode))
@@ -622,7 +627,7 @@ func test_a_tag_out_of_range_anywhere_in_a_list_rejects_the_whole_call_once() ->
 func test_an_invalid_match_mode_is_rejected_by_every_list_check() -> void:
 	var registry: CattleIronRegistry = _build_loaded_registry(_tree_paths())
 	var tag_set: CattleIronTagSet = _build_set(registry, [2])
-	var bad_mode: CattleIronTagSet.Match = 99 as CattleIronTagSet.Match
+	var bad_mode: CattleIronTagSet.Match = _invalid_match_mode()
 	var list: PackedInt32Array = PackedInt32Array([2])
 	assert_false(tag_set.has_all(list, bad_mode), "has_all")
 	assert_false(tag_set.has_any(list, bad_mode), "has_any")

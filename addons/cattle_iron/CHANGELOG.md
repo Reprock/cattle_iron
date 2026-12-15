@@ -1,5 +1,14 @@
 # CattleIron changelog
 
+## 0.1.3 - 2026-12-15
+
+Added:
+- CattleIronIndex: `register()`, `unregister()`, `is_registered()`, `query()`, `count()`,
+  `get_all()`, `get_entry_count()`, dead entry handling, query planning, and the internal
+  `_has_entry()` and `_apply_tag_change()`.
+- CattleIronTagSet: `_attach_index()`, `_detach_index()` and the index update step of the change
+  notification.
+
 ## 0.1.2 - 2026-12-15
 
 Added:

@@ -36,6 +36,7 @@ var _tag_count: int = 0
 var _counts: Dictionary[int, int] = {}
 var _subtree: Dictionary[int, int] = {}
 var _busy: bool = false
+var _indexes: Array[WeakRef] = []
 
 
 ## Creates a tag set for [param registry], which must be loaded. Main thread only. A null or
@@ -89,6 +90,7 @@ func add(tag: int) -> Error:
 	_counts[tag] = count + 1
 	if count == 0:
 		_adjust_subtree(tag, 1)
+		_notify_indexes(tag, true)
 		_emit_one(tag, true)
 	return OK
 
@@ -114,6 +116,7 @@ func remove(tag: int) -> Error:
 		return OK
 	var _was_erased: bool = _counts.erase(tag)
 	_adjust_subtree(tag, -1)
+	_notify_indexes(tag, false)
 	_emit_one(tag, false)
 	return OK
 
@@ -132,6 +135,8 @@ func clear() -> Error:
 	var present: Array[int] = _sorted_present_tags()
 	_counts.clear()
 	_subtree.clear()
+	for tag: int in present:
+		_notify_indexes(tag, false)
 	_busy = true
 	for tag: int in present:
 		changed.emit(tag, false)
@@ -236,6 +241,60 @@ func _get_present_tags(out_tags: PackedInt32Array) -> Error:
 	return OK
 
 
+## Remembers [param index] weakly so that it is told about every tag change. Used by indexes
+## when they register the set. Returns [constant OK], or [constant ERR_UNAVAILABLE] (another
+## thread), [constant ERR_UNCONFIGURED] (invalid set), [constant ERR_INVALID_PARAMETER]
+## (null index, invalid index, index of another registry or index without a live entry for
+## this set) or [constant ERR_ALREADY_EXISTS] (index already attached). Complexity: O(i).
+func _attach_index(index: CattleIronIndex) -> Error:
+	var gate: Error = _check_usable("_attach_index")
+	if gate != OK:
+		return gate
+	if index == null:
+		push_error("CattleIronTagSet._attach_index: index is null.")
+		return ERR_INVALID_PARAMETER
+	if not index.is_valid():
+		push_error("CattleIronTagSet._attach_index: the index is not valid.")
+		return ERR_INVALID_PARAMETER
+	if index.get_registry() != _registry:
+		push_error("CattleIronTagSet._attach_index: the index uses another registry.")
+		return ERR_INVALID_PARAMETER
+	if not index.is_registered(self):
+		push_error("CattleIronTagSet._attach_index: the index has no live entry for the set.")
+		return ERR_INVALID_PARAMETER
+	if _find_index_position(index) >= 0:
+		push_error("CattleIronTagSet._attach_index: the index is already attached.")
+		return ERR_ALREADY_EXISTS
+	_indexes.append(weakref(index))
+	return OK
+
+
+## Forgets [param index]. Used by indexes when they remove the entry of the set. Returns
+## [constant OK], or [constant ERR_UNAVAILABLE] (another thread), [constant ERR_UNCONFIGURED]
+## (invalid set), [constant ERR_INVALID_PARAMETER] (null or invalid index, or the index still
+## has an entry for this set) or [constant ERR_DOES_NOT_EXIST] (index not attached).
+## Complexity: O(i).
+func _detach_index(index: CattleIronIndex) -> Error:
+	var gate: Error = _check_usable("_detach_index")
+	if gate != OK:
+		return gate
+	if index == null:
+		push_error("CattleIronTagSet._detach_index: index is null.")
+		return ERR_INVALID_PARAMETER
+	if not index.is_valid():
+		push_error("CattleIronTagSet._detach_index: the index is not valid.")
+		return ERR_INVALID_PARAMETER
+	if index._has_entry(self):
+		push_error("CattleIronTagSet._detach_index: the index still has an entry for the set.")
+		return ERR_INVALID_PARAMETER
+	var position: int = _find_index_position(index)
+	if position < 0:
+		push_error("CattleIronTagSet._detach_index: the index is not attached.")
+		return ERR_DOES_NOT_EXIST
+	_indexes.remove_at(position)
+	return OK
+
+
 func _is_main_thread() -> bool:
 	return OS.get_thread_caller_id() == OS.get_main_thread_id()
 
@@ -316,6 +375,37 @@ func _sorted_present_tags() -> Array[int]:
 		present.append(tag)
 	present.sort()
 	return present
+
+
+func _find_index_position(index: CattleIronIndex) -> int:
+	for position: int in _indexes.size():
+		var held: Variant = _indexes[position].get_ref()
+		if held is CattleIronIndex:
+			var candidate: CattleIronIndex = held
+			if candidate == index:
+				return position
+	return -1
+
+
+func _notify_indexes(tag: int, present: bool) -> void:
+	var has_dead: bool = false
+	for weak_index: WeakRef in _indexes:
+		var held: Variant = weak_index.get_ref()
+		if not held is CattleIronIndex:
+			has_dead = true
+			continue
+		var found: CattleIronIndex = held
+		var update_error: Error = found._apply_tag_change(self, tag, present)
+		if update_error != OK:
+			push_error("CattleIronTagSet._notify_indexes: an index refused tag %d: %s"
+					% [tag, error_string(update_error)])
+	if not has_dead:
+		return
+	var total: int = _indexes.size()
+	for reverse_position: int in total:
+		var position: int = total - 1 - reverse_position
+		if not _indexes[position].get_ref() is CattleIronIndex:
+			_indexes.remove_at(position)
 
 
 func _emit_one(tag: int, present: bool) -> void:

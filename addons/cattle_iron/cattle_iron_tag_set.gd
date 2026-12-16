@@ -29,6 +29,15 @@ enum Match {
 
 const _MAX_COUNT: int = 65535
 const _MAX_DEPTH: int = 8
+const _MAX_SEGMENTS: int = 8
+const _MAX_PATH_LENGTH: int = 64
+const _NETWORK_ENTRY_SIZE: int = 4
+const _CODE_DOT: int = 46
+const _CODE_UNDERSCORE: int = 95
+const _CODE_ZERO: int = 48
+const _CODE_NINE: int = 57
+const _CODE_LOWER_A: int = 97
+const _CODE_LOWER_Z: int = 122
 
 var _registry: CattleIronRegistry = null
 var _valid: bool = false
@@ -221,6 +230,144 @@ func is_empty() -> bool:
 	return _counts.is_empty()
 
 
+## The present tags as a dictionary from tag path to count, for saving. Creates a dictionary:
+## not for every-frame use. Returns an empty dictionary when the call is refused.
+## Complexity: O(p), p being the number of present tags.
+func to_save_data() -> Dictionary[StringName, int]:
+	var data: Dictionary[StringName, int] = {}
+	if _check_usable("to_save_data") != OK:
+		return data
+	for tag: int in _counts:
+		data[_registry.get_path(tag)] = _counts[tag]
+	return data
+
+
+## Loads [param data], a dictionary from tag path to count, into an empty set. Everything is
+## checked before anything is applied: path format, count between 1 and 65,535, then each path
+## resolved by the registry (live, migrated or retired; retired paths are dropped silently,
+## unknown paths are reported once each). Entries that end on the same live path add their
+## counts; a total above 65,535 is invalid. Empty data is valid and leaves the set empty.
+## Follows the change notification order: the set is updated, then indexes, then
+## [signal changed] once per present tag in ascending order. Returns [constant OK], or
+## [constant ERR_UNAVAILABLE] (another thread), [constant ERR_UNCONFIGURED] (invalid set),
+## [constant ERR_BUSY] (called from a [signal changed] listener),
+## [constant ERR_ALREADY_EXISTS] (the set is not empty) or [constant ERR_INVALID_DATA].
+## Complexity: O(d log d + d * depth * (1 + i)), d being the entries and i the attached indexes.
+func load_save_data(data: Dictionary[StringName, int]) -> Error:
+	var gate: Error = _check_loadable("load_save_data")
+	if gate != OK:
+		return gate
+	var is_format_valid: bool = true
+	for path: StringName in data:
+		if not _is_path_well_formed(path):
+			push_error("CattleIronTagSet.load_save_data: malformed path '%s'." % path)
+			is_format_valid = false
+		elif data[path] < 1 or data[path] > _MAX_COUNT:
+			push_error("CattleIronTagSet.load_save_data: the count %d of '%s' is outside 1 to %d."
+					% [data[path], path, _MAX_COUNT])
+			is_format_valid = false
+	if not is_format_valid:
+		return ERR_INVALID_DATA
+	var totals: Dictionary[int, int] = {}
+	var is_resolved: bool = true
+	for path: StringName in data:
+		var number: int = -1
+		if _registry.has_path(path):
+			number = _registry.resolve(path)
+		elif _registry.has_migration(path):
+			number = _registry.resolve(_registry.migrate(path))
+		elif _registry.is_retired(path):
+			continue
+		else:
+			push_error("CattleIronTagSet.load_save_data: unknown path '%s'." % path)
+			is_resolved = false
+			continue
+		totals[number] = (totals[number] if totals.has(number) else 0) + data[path]
+	if not is_resolved:
+		return ERR_INVALID_DATA
+	var numbers: Array[int] = []
+	for number: int in totals:
+		numbers.append(number)
+	numbers.sort()
+	var is_within_limit: bool = true
+	for number: int in numbers:
+		if totals[number] > _MAX_COUNT:
+			push_error("CattleIronTagSet.load_save_data: the total of '%s' is %d, above %d."
+					% [_registry.get_path(number), totals[number], _MAX_COUNT])
+			is_within_limit = false
+	if not is_within_limit:
+		return ERR_INVALID_DATA
+	_apply_loaded(numbers, totals)
+	return OK
+
+
+## The present tags as bytes, for sending. For each present tag in ascending number order:
+## the tag number then the count, each an unsigned 16-bit integer, little-endian, with no
+## header. Returns an empty array when the call is refused. Complexity: O(p log p).
+func to_network_data() -> PackedByteArray:
+	var bytes: PackedByteArray = PackedByteArray()
+	if _check_usable("to_network_data") != OK:
+		return bytes
+	var present: Array[int] = _sorted_present_tags()
+	var resize_error: Error = bytes.resize(present.size() * _NETWORK_ENTRY_SIZE) as Error
+	if resize_error != OK:
+		push_error("CattleIronTagSet.to_network_data: could not resize the output array.")
+		return PackedByteArray()
+	var offset: int = 0
+	for tag: int in present:
+		var count: int = _counts[tag]
+		bytes[offset] = tag & 255
+		bytes[offset + 1] = (tag >> 8) & 255
+		bytes[offset + 2] = count & 255
+		bytes[offset + 3] = (count >> 8) & 255
+		offset += _NETWORK_ENTRY_SIZE
+	return bytes
+
+
+## Loads [param data], bytes written by [method to_network_data], into an empty set. The data
+## is untrusted. Before anything is applied, the length must be a multiple of 4, every tag
+## number in range, numbers strictly ascending and every count at least 1; the first failure
+## is reported once. Empty data is valid and leaves the set empty. Follows the change
+## notification order. Returns [constant OK], or [constant ERR_UNAVAILABLE] (another thread),
+## [constant ERR_UNCONFIGURED] (invalid set), [constant ERR_BUSY] (called from a
+## [signal changed] listener), [constant ERR_ALREADY_EXISTS] (the set is not empty) or
+## [constant ERR_INVALID_DATA]. Complexity: O(d * depth * (1 + i)), d being the entries and i
+## the attached indexes.
+func load_network_data(data: PackedByteArray) -> Error:
+	var gate: Error = _check_loadable("load_network_data")
+	if gate != OK:
+		return gate
+	if data.size() % _NETWORK_ENTRY_SIZE != 0:
+		push_error("CattleIronTagSet.load_network_data: the length %d is not a multiple of %d."
+				% [data.size(), _NETWORK_ENTRY_SIZE])
+		return ERR_INVALID_DATA
+	var entry_count: int = floori(float(data.size()) / float(_NETWORK_ENTRY_SIZE))
+	var numbers: Array[int] = []
+	var loaded: Dictionary[int, int] = {}
+	var previous: int = -1
+	for entry: int in entry_count:
+		var offset: int = entry * _NETWORK_ENTRY_SIZE
+		var number: int = data[offset] | (data[offset + 1] << 8)
+		var count: int = data[offset + 2] | (data[offset + 3] << 8)
+		if number >= _tag_count:
+			push_error("CattleIronTagSet.load_network_data: tag %d at entry %d is out of range "
+					% [number, entry] + "(0 to %d)." % (_tag_count - 1))
+			return ERR_INVALID_DATA
+		if number <= previous:
+			push_error("CattleIronTagSet.load_network_data: tag %d at entry %d does not follow "
+					% [number, entry] + "tag %d in ascending order." % previous)
+			return ERR_INVALID_DATA
+		if count < 1:
+			push_error("CattleIronTagSet.load_network_data: tag %d at entry %d has count 0."
+					% [number, entry])
+			return ERR_INVALID_DATA
+		numbers.append(number)
+		loaded[number] = count
+		previous = number
+	_apply_loaded(numbers, loaded)
+	return OK
+
+
 ## Fills [param out_tags] with the present tags, unsorted. Used by indexes. The array is
 ## cleared first, in every outcome. Returns [constant OK], or [constant ERR_UNAVAILABLE]
 ## (another thread), [constant ERR_UNCONFIGURED] (invalid set) or the error of resizing the
@@ -293,6 +440,63 @@ func _detach_index(index: CattleIronIndex) -> Error:
 		return ERR_DOES_NOT_EXIST
 	_indexes.remove_at(position)
 	return OK
+
+
+func _check_loadable(function_name: String) -> Error:
+	var gate: Error = _check_mutable(function_name)
+	if gate != OK:
+		return gate
+	if not _counts.is_empty():
+		push_error("CattleIronTagSet.%s: the tag set is not empty." % function_name)
+		return ERR_ALREADY_EXISTS
+	return OK
+
+
+func _is_path_well_formed(path: StringName) -> bool:
+	var text: String = String(path)
+	var length: int = text.length()
+	if length == 0 or length > _MAX_PATH_LENGTH:
+		return false
+	var segment_count: int = 1
+	var segment_length: int = 0
+	var last_was_underscore: bool = false
+	for index: int in length:
+		var code: int = text.unicode_at(index)
+		if code == _CODE_DOT:
+			if segment_length == 0 or last_was_underscore:
+				return false
+			segment_count += 1
+			segment_length = 0
+			last_was_underscore = false
+			continue
+		var is_letter: bool = code >= _CODE_LOWER_A and code <= _CODE_LOWER_Z
+		var is_digit: bool = code >= _CODE_ZERO and code <= _CODE_NINE
+		if code == _CODE_UNDERSCORE:
+			if segment_length == 0 or last_was_underscore:
+				return false
+			last_was_underscore = true
+		elif is_letter:
+			last_was_underscore = false
+		elif is_digit and segment_length > 0:
+			last_was_underscore = false
+		else:
+			return false
+		segment_length += 1
+	if segment_length == 0 or last_was_underscore:
+		return false
+	return segment_count <= _MAX_SEGMENTS
+
+
+func _apply_loaded(numbers: Array[int], loaded: Dictionary[int, int]) -> void:
+	for number: int in numbers:
+		_counts[number] = loaded[number]
+		_adjust_subtree(number, 1)
+	for number: int in numbers:
+		_notify_indexes(number, true)
+	_busy = true
+	for number: int in numbers:
+		changed.emit(number, true)
+	_busy = false
 
 
 func _is_main_thread() -> bool:

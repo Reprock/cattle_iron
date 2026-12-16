@@ -16,7 +16,7 @@ extends RefCounted
 ## stay silent about a missing path.
 
 ## The core version. It always matches the latest entry in CHANGELOG.md.
-const VERSION: String = "0.1.3"
+const VERSION: String = "0.1.4"
 
 const _SETTING_NAME: String = "cattle_iron/root_library"
 const _MAX_TAGS: int = 65535

@@ -1,5 +1,12 @@
 # CattleIron changelog
 
+## 0.1.4 - 2026-12-15
+
+Added:
+- CattleIronTagSet: `to_save_data()`, `load_save_data()`, `to_network_data()` and
+  `load_network_data()`, with path format checks, migrations, retired paths, count limits and
+  the change notification order.
+
 ## 0.1.3 - 2026-12-15
 
 Added:

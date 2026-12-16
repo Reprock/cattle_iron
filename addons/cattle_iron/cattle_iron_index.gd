@@ -149,18 +149,14 @@ func is_registered(tag_set: CattleIronTagSet) -> bool:
 ## registration order. The array is cleared first, in every outcome. Removes the dead entries
 ## it meets among its candidates. Returns [constant OK], or [constant ERR_UNAVAILABLE] (another
 ## thread), [constant ERR_UNCONFIGURED] (invalid index) or [constant ERR_INVALID_PARAMETER]
-## (null, invalid or empty query, query of another registry, or null results array).
+## (null, invalid or empty query, or query of another registry).
 ## Creates no objects. Complexity: O(s + s * L + k log k + d * P * depth).
 func query(tag_query: CattleIronQuery, results: Array[Object]) -> Error:
-	if results != null:
-		results.clear()
+	results.clear()
 	var gate: Error = _check_usable("query")
 	if gate != OK:
 		return gate
 	if not _is_query_usable("query", tag_query):
-		return ERR_INVALID_PARAMETER
-	if results == null:
-		push_error("CattleIronIndex.query: results is null.")
 		return ERR_INVALID_PARAMETER
 	_collect_matches(tag_query)
 	_scratch_numbers.sort()
@@ -185,18 +181,13 @@ func count(tag_query: CattleIronQuery) -> int:
 
 ## Fills [param results] with the object of every live entry, in registration order. The array
 ## is cleared first, in every outcome. Removes every dead entry. Returns [constant OK], or
-## [constant ERR_UNAVAILABLE] (another thread), [constant ERR_UNCONFIGURED] (invalid index) or
-## [constant ERR_INVALID_PARAMETER] (null results array). Creates no objects.
-## Complexity: O(e + d * P * depth).
+## [constant ERR_UNAVAILABLE] (another thread) or [constant ERR_UNCONFIGURED] (invalid index).
+## Creates no objects. Complexity: O(e + d * P * depth).
 func get_all(results: Array[Object]) -> Error:
-	if results != null:
-		results.clear()
+	results.clear()
 	var gate: Error = _check_usable("get_all")
 	if gate != OK:
 		return gate
-	if results == null:
-		push_error("CattleIronIndex.get_all: results is null.")
-		return ERR_INVALID_PARAMETER
 	_scratch_dead.clear()
 	for tag_set: CattleIronTagSet in _entries:
 		var entry: _Entry = _entries[tag_set]
@@ -378,7 +369,10 @@ func _remove_entry(entry: _Entry) -> Error:
 
 func _remove_dead_entries() -> void:
 	for entry: _Entry in _scratch_dead:
-		var _detach_error: Error = _remove_entry(entry)
+		var remove_error: Error = _remove_entry(entry)
+		if remove_error != OK:
+			push_error("CattleIronIndex._remove_dead_entries: could not remove a dead entry: %s"
+					% error_string(remove_error))
 	_scratch_dead.clear()
 
 

@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://cpqj5omypcb64"]
+
+[ext_resource type="Script" uid="uid://cbohskm2h5tto" path="res://addons/cattle_iron/tests/benchmark/benchmark.gd" id="1_benchmark"]
+
+[node name="Benchmark" type="Node" unique_id=1536044023]
+script = ExtResource("1_benchmark")

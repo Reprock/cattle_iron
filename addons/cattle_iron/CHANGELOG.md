@@ -1,5 +1,16 @@
 # CattleIron changelog
 
+## 0.1.5 - 2026-12-15
+
+Added:
+- CattleIronRegistry: `is_well_formed_path()`, the single implementation of the path format.
+
+Fixed:
+- CattleIronIndex: removing dead entries reports a failed removal instead of discarding it.
+- CattleIronIndex: `query()` and `get_all()` no longer check their results array for null.
+- CattleIronTagSet: no longer keeps its own copy of the path format check; `load_save_data()`
+  calls `CattleIronRegistry.is_well_formed_path()`.
+
 ## 0.1.4 - 2026-12-15
 
 Added:

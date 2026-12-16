@@ -29,15 +29,7 @@ enum Match {
 
 const _MAX_COUNT: int = 65535
 const _MAX_DEPTH: int = 8
-const _MAX_SEGMENTS: int = 8
-const _MAX_PATH_LENGTH: int = 64
 const _NETWORK_ENTRY_SIZE: int = 4
-const _CODE_DOT: int = 46
-const _CODE_UNDERSCORE: int = 95
-const _CODE_ZERO: int = 48
-const _CODE_NINE: int = 57
-const _CODE_LOWER_A: int = 97
-const _CODE_LOWER_Z: int = 122
 
 var _registry: CattleIronRegistry = null
 var _valid: bool = false
@@ -259,7 +251,7 @@ func load_save_data(data: Dictionary[StringName, int]) -> Error:
 		return gate
 	var is_format_valid: bool = true
 	for path: StringName in data:
-		if not _is_path_well_formed(path):
+		if not CattleIronRegistry.is_well_formed_path(path):
 			push_error("CattleIronTagSet.load_save_data: malformed path '%s'." % path)
 			is_format_valid = false
 		elif data[path] < 1 or data[path] > _MAX_COUNT:
@@ -450,41 +442,6 @@ func _check_loadable(function_name: String) -> Error:
 		push_error("CattleIronTagSet.%s: the tag set is not empty." % function_name)
 		return ERR_ALREADY_EXISTS
 	return OK
-
-
-func _is_path_well_formed(path: StringName) -> bool:
-	var text: String = String(path)
-	var length: int = text.length()
-	if length == 0 or length > _MAX_PATH_LENGTH:
-		return false
-	var segment_count: int = 1
-	var segment_length: int = 0
-	var last_was_underscore: bool = false
-	for index: int in length:
-		var code: int = text.unicode_at(index)
-		if code == _CODE_DOT:
-			if segment_length == 0 or last_was_underscore:
-				return false
-			segment_count += 1
-			segment_length = 0
-			last_was_underscore = false
-			continue
-		var is_letter: bool = code >= _CODE_LOWER_A and code <= _CODE_LOWER_Z
-		var is_digit: bool = code >= _CODE_ZERO and code <= _CODE_NINE
-		if code == _CODE_UNDERSCORE:
-			if segment_length == 0 or last_was_underscore:
-				return false
-			last_was_underscore = true
-		elif is_letter:
-			last_was_underscore = false
-		elif is_digit and segment_length > 0:
-			last_was_underscore = false
-		else:
-			return false
-		segment_length += 1
-	if segment_length == 0 or last_was_underscore:
-		return false
-	return segment_count <= _MAX_SEGMENTS
 
 
 func _apply_loaded(numbers: Array[int], loaded: Dictionary[int, int]) -> void:
